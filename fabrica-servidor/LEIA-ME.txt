@@ -1,0 +1,20 @@
+FABRICA RUSTICA ONLINE - SERVIDOR PROPRIO
+
+Teste no seu computador (precisa do Node.js 18 ou mais novo):
+  1. Abra a pasta no terminal
+  2. npm install
+  3. npm start
+  4. Abra http://localhost:3000 em duas abas: voce deve ver 2 jogadores online.
+
+Colocar online para os amigos (exemplo: Render, render.com):
+  1. Crie um repositorio no GitHub e envie estes arquivos
+  2. No Render: New > Web Service > escolha o repositorio
+  3. Build Command: npm install    Start Command: npm start
+  4. Escolha o plano gratuito (se houver) e clique em Create
+  5. Quando terminar, o Render mostra um endereco https://...onrender.com
+  6. Mande esse endereco aos amigos. Eles so abrem e jogam, sem conta.
+
+Observacoes:
+  - Planos gratuitos costumam "dormir" sem uso; o primeiro acesso pode demorar.
+  - Railway e Fly.io tambem servem. O servidor usa a variavel PORT automaticamente.
+  - Maximo de 30 jogadores por servidor (mude MAX no server.js).

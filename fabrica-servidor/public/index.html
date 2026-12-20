@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Fábrica Rústica Online</title>
+<meta name="claude:search" content="Jogo 3D em primeira pessoa e multiplayer online. Colete madeira e pedra, venda por dinheiro e monte serrarias, fornos e esteiras que processam recursos em tábuas e tijolos. Parecido com jogos de fábrica e sobrevivência estilo Minecraft e Satisfactory.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:#10151a;font-family:system-ui,sans-serif;color:#fff}
+canvas{display:block}
+.p{position:fixed;background:#0009;padding:8px 12px;border-radius:8px;font-size:14px;line-height:1.5;pointer-events:none}
+#hud{top:max(10px,env(safe-area-inset-top));left:10px}
+#sb{top:max(10px,env(safe-area-inset-top));right:10px;min-width:150px}
+#tip{bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:12px;text-align:center;max-width:92vw}
+#pr{bottom:90px;left:50%;transform:translateX(-50%);font-size:15px;display:none}
+#ms{top:30%;left:50%;transform:translateX(-50%);background:#0000;font-size:20px;font-weight:700;text-shadow:0 2px 4px #000;text-align:center}
+#x{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border:2px solid #fff;border-radius:50%;opacity:.8;pointer-events:none}
+#ov{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;cursor:pointer}
+#ov h1{margin:0 0 8px}#ov p{max-width:520px;margin:6px;line-height:1.5}
+#ov b{background:#2ecc71;color:#000;padding:12px 28px;border-radius:8px;margin-top:14px}
+</style></head><body>
+<div id="hud" class="p"></div><div id="sb" class="p"></div><div id="x"></div>
+<div id="pr" class="p"></div><div id="ms" class="p"></div>
+<div id="tip" class="p">WASD mover · Shift correr · Espaço pular · Mouse olhar · E/clique coletar · F vender (plataforma verde) · 1 Serraria $60 · 2 Forno $90 · G depositar/coletar · B esteira $80</div>
+<div id="ov"><h1>🪵 Fábrica Rústica Online</h1>
+<p>Colete <b style="all:unset">madeira</b> das árvores e <b style="all:unset">pedra</b> das rochas, venda na plataforma verde e monte máquinas: <br>madeira → Serraria → tábuas · pedra → Forno → tijolos. Uma esteira leva o produto sozinha até a venda!</p>
+<p id="st">Conectando…</p><b>CLIQUE PARA JOGAR</b></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,$=id=>document.getElementById(id),mat=c=>new T.MeshLambertMaterial({color:c});
+const price={w:2,s:3,p:9,b:14},nm={w:'Madeira',s:'Pedra',p:'Tábuas',b:'Tijolos'};
+const MT=[{n:'Serraria',c:60,i:'w',o:'p',col:0xb5651d},{n:'Forno de tijolos',c:90,i:'s',o:'b',col:0xa33a3a}];
+let money=30,inv={w:0,s:0,p:0,b:0},ms=[],yaw=0,pitch=0,px=0,pz=6,py=0,vy=0;
+const name='Jogador'+(100+Math.random()*900|0),color=Math.floor(Math.random()*0xffffff);
+try{const d=JSON.parse(localStorage.getItem('fr1')||'null');if(d){money=d.money;inv=d.inv;ms=d.ms.map(a=>({t:a[0],x:a[1],z:a[2],belt:a[3],inn:a[4],out:a[5],pg:0}))}}catch(e){}
+const sc=new T.Scene();sc.background=new T.Color(0x9fd3f0);sc.fog=new T.Fog(0x9fd3f0,30,110);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.1,200);cam.rotation.order='YXZ';
+const rd=new T.WebGLRenderer({antialias:true});rd.setSize(innerWidth,innerHeight);document.body.prepend(rd.domElement);
+sc.add(new T.HemisphereLight(0xffffff,0x557744,.9));const sun=new T.DirectionalLight(0xffffff,.6);sun.position.set(30,50,20);sc.add(sun);
+const gr=new T.Mesh(new T.PlaneGeometry(240,240),mat(0x5c9e47));gr.rotation.x=-Math.PI/2;sc.add(gr);
+const pad=new T.Mesh(new T.CylinderGeometry(4,4,.15,28),mat(0x2ecc71));pad.position.y=.08;sc.add(pad);
+function label(t){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');x.font='bold 30px sans-serif';x.textAlign='center';x.fillStyle='#000a';x.fillRect(0,8,256,48);x.fillStyle='#fff';x.fillText(t,128,43);const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),depthTest:false}));s.scale.set(2.4,.6,1);return s}
+const sg=label('VENDER');sg.position.set(0,3,0);sc.add(sg);
+// recursos (mundo determinístico, igual para todos)
+const nodes=[];let sd=12345;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+for(let i=0;i<80;i++){const tree=i<46,a=rnd()*6.283,r=10+rnd()*45,x=Math.cos(a)*r,z=Math.sin(a)*r,g=new T.Group();
+if(tree){const tr=new T.Mesh(new T.CylinderGeometry(.25,.35,2.2,6),mat(0x6b4423));tr.position.y=1.1;const lf=new T.Mesh(new T.ConeGeometry(1.5,3.2,7),mat(0x2e7d32));lf.position.y=3.6;g.add(tr,lf)}
+else{const rk=new T.Mesh(new T.DodecahedronGeometry(1.1),mat(0x888c90));rk.position.y=.7;rk.scale.y=.7+rnd()*.4;g.add(rk)}
+g.position.set(x,0,z);sc.add(g);nodes.push({id:i,t:tree?'w':'s',g,hp:3,on:true,rs:0,x,z})}
+const now=()=>performance.now()/1000;
+function kill(n){n.on=false;n.g.visible=false;n.rs=now()+25}
+// máquinas
+function mk(t,x,z,belt){const h=new T.Group(),m=MT[t]||MT[0],b=new T.Mesh(new T.BoxGeometry(1.6,1.4,1.6),mat(m.col));b.position.set(x,.7,z);
+const top=new T.Mesh(new T.BoxGeometry(1,.5,1),mat(0x444444));top.position.set(x,1.65,z);const ch=new T.Mesh(new T.CylinderGeometry(.18,.18,1,8),mat(0x222222));ch.position.set(x+.5,2.4,z+.5);h.add(b,top,ch);
+const o={h,cubes:[],L:0};
+if(belt){const d=Math.hypot(x,z),L=Math.max(1,d-5.4),dx=-x/d,dz=-z/d,g=new T.Group();g.position.set(x+dx*(1.2+L/2),.12,z+dz*(1.2+L/2));g.rotation.y=Math.atan2(dx,dz);
+g.add(new T.Mesh(new T.BoxGeometry(.8,.1,L),mat(0x333333)));for(let k=0;k<4;k++){const c=new T.Mesh(new T.BoxGeometry(.4,.3,.4),mat(t?0xd35400:0xdeb887));g.add(c);o.cubes.push(c)}o.L=L;o.g=g;h.add(g)}
+sc.add(h);return o}
+const anim=o=>{for(let k=0;k<o.cubes.length;k++){o.cubes[k].position.set(0,.25,((now()*1.5+k/o.cubes.length)%1-.5)*o.L)}};
+ms.forEach(m=>m.o=mk(m.t,m.x,m.z,m.belt));
+// controles
+const cv=rd.domElement,keys={};let locked=false,fb=false,drag=false,mdown=false,cd=0;
+const ov=$('ov');ov.onclick=()=>{try{cv.requestPointerLock()}catch(e){fb=true;ov.style.display='none'}};
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===cv;ov.style.display=locked||fb?'none':'flex'});
+document.addEventListener('pointerlockerror',()=>{fb=true;ov.style.display='none';toast('Arraste com o botão direito para olhar')});
+document.addEventListener('mousemove',e=>{if(locked||(fb&&drag)){yaw-=e.movementX*.0025;pitch=Math.max(-1.4,Math.min(1.4,pitch-e.movementY*.0025))}});
+cv.addEventListener('mousedown',e=>{if(e.button==2)drag=true;else mdown=true});addEventListener('mouseup',e=>{if(e.button==2)drag=false;else mdown=false});cv.oncontextmenu=e=>e.preventDefault();
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.repeat)return;const c=e.code;if(c=='KeyF')sell();if(c=='Digit1')place(0);if(c=='Digit2')place(1);if(c=='KeyG')act();if(c=='KeyB')belt();if(c=='Space'&&py==0)vy=7});
+addEventListener('keyup',e=>keys[e.code]=0);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();rd.setSize(innerWidth,innerHeight)});
+let tt=0;function toast(s){const m=$('ms');m.textContent=s;m.style.display='block';clearTimeout(tt);tt=setTimeout(()=>m.style.display='none',2200)}
+const fwd=()=>[-Math.sin(yaw),-Math.cos(yaw)];
+function target(){const[fx,fz]=fwd();let b=null,bd=4.5;for(const n of nodes){if(!n.on)continue;const dx=n.x-px,dz=n.z-pz,d=Math.hypot(dx,dz);if(d<bd&&(dx*fx+dz*fz)/d>.6){b=n;bd=d}}return b}
+function hit(){const n=target();if(!n)return;n.hp--;n.g.rotation.z=.08;setTimeout(()=>n.g.rotation.z=0,80);
+if(n.hp<=0){kill(n);inv[n.t]+=3;toast('+3 '+nm[n.t]);room&&room.emit('hit',{id:n.id}).catch(()=>{})}}
+function sell(){if(Math.hypot(px,pz)>5)return toast('Vá até a plataforma verde');let s=0;for(const k in inv){s+=inv[k]*price[k];inv[k]=0}if(!s)return toast('Nada para vender');money+=s;toast('Vendido por $'+s)}
+function place(t){const m=MT[t];if(money<m.c)return toast('Faltam $'+Math.ceil(m.c-money));if(ms.length>=8)return toast('Máximo de 8 máquinas');
+const[fx,fz]=fwd(),x=px+fx*3,z=pz+fz*3;if(Math.hypot(x,z)<7)return toast('Muito perto da plataforma de venda');
+money-=m.c;ms.push({t,x,z,belt:false,inn:0,out:0,pg:0,o:mk(t,x,z,false)});toast(m.n+' construída!')}
+function near(){let b=null,bd=3.5;for(const m of ms){const d=Math.hypot(m.x-px,m.z-pz);if(d<bd){b=m;bd=d}}return b}
+function act(){const m=near();if(!m)return;const d=MT[m.t];const a=inv[d.i],c=m.out;m.inn+=a;inv[d.i]=0;inv[d.o]+=c;m.out=0;toast(a||c?`Depositou ${a} · coletou ${c}`:'Nada para mover')}
+function belt(){const m=near();if(!m||m.belt)return;if(money<80)return toast('Esteira custa $80');money-=80;m.belt=true;sc.remove(m.o.h);m.o=mk(m.t,m.x,m.z,true);m.inv=0;if(m.out){money+=m.out*price[MT[m.t].o];m.out=0}toast('Esteira ligada à venda!')}
+// multiplayer
+let room=null,pe={};
+(function(){
+const url=(location.protocol=='https:'?'wss://':'ws://')+location.host,hs=[];let ws,peers=[];
+const send=o=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))};
+const api={emit:async(tp,d)=>send({t:'e',d}),on:(tp,f)=>{hs.push(f)},peers:()=>peers,presence:async p=>send({t:'p',p})};
+function conn(){ws=new WebSocket(url);
+ws.onopen=()=>{room=api;$('st').textContent='Online! Envie o endereço desta página aos amigos.'};
+ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}
+if(m.t=='w'){(m.dead||[]).forEach(a=>{const n=nodes[a[0]];if(n){kill(n);n.rs=now()+a[1]/1000}})}
+else if(m.t=='s'){peers=Object.keys(m.p).map(k=>({peer:k,isMe:false,kind:'viewer',presence:m.p[k]}));syncPeers()}
+else if(m.t=='h'){hs.forEach(f=>f({isMe:false,data:m.d}))}};
+ws.onclose=()=>{room=null;peers=[];syncPeers();$('st').textContent='Reconectando…';setTimeout(conn,2000)}}
+conn()})();
+function newPeer(q){const g=new T.Group(),b=new T.Mesh(new T.CylinderGeometry(.35,.35,1.2,10),mat(Number(q.c)||0xffffff));b.position.y=.8;const h=new T.Mesh(new T.SphereGeometry(.3,10,8),mat(0xf1c27d));h.position.y=1.7;g.add(b,h);const l=label(String(q.n||'?').slice(0,16));l.position.y=2.5;g.add(l);sc.add(g);return{g,mk:'',mo:null}}
+function syncPeers(){const seen={};for(const p of room.peers()){const q=p.presence;if(p.isMe||p.kind!=='viewer'||typeof q.x!=='number')continue;seen[p.peer]=1;let o=pe[p.peer];if(!o){o=pe[p.peer]=newPeer(q);o.g.position.set(q.x,0,q.z)}o.q=q;
+const k=JSON.stringify(q.m||[]);if(k!==o.mk){o.mk=k;if(o.mo)sc.remove(o.mo.h);o.mo=mk(0,0,0,false);sc.remove(o.mo.h);o.mo={h:new T.Group(),cubes:[],L:0};sc.add(o.mo.h);
+for(const a of (Array.isArray(q.m)?q.m:[]).slice(0,8)){const t=a[2]?(+a[0]?1:0):0;const r=mk(+a[0]?1:0,+a[1]||0,+a[2]||0,!!a[3]);sc.remove(r.h);o.mo.h.add(r.h);r.cubes.length&&o.mo.cubes.push(r)}}}
+for(const k in pe)if(!seen[k]){sc.remove(pe[k].g);if(pe[k].mo)sc.remove(pe[k].mo.h);delete pe[k]}}
+setInterval(()=>{if(!room)return;room.presence({x:+px.toFixed(2),z:+pz.toFixed(2),r:+yaw.toFixed(2),n:name,c:color,$:Math.floor(money),m:ms.map(m=>[m.t,+m.x.toFixed(1),+m.z.toFixed(1),m.belt?1:0])}).catch(()=>{})},100);
+setInterval(()=>{try{localStorage.setItem('fr1',JSON.stringify({money,inv,ms:ms.map(m=>[m.t,m.x,m.z,m.belt,m.inn,m.out])}))}catch(e){}},4000);
+// loop
+let last=now();
+function loop(){requestAnimationFrame(loop);const t=now(),dt=Math.min(.05,t-last);last=t;
+if(locked||fb){const[fx,fz]=fwd(),rx=-fz,rz=fx;let f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);const l=Math.hypot(f,r)||1,sp=(keys.ShiftLeft?11:7)*dt/l;
+px=Math.max(-58,Math.min(58,px+(fx*f+rx*r)*sp));pz=Math.max(-58,Math.min(58,pz+(fz*f+rz*r)*sp));
+if(py>0||vy>0){vy-=20*dt;py=Math.max(0,py+vy*dt);if(py==0)vy=0}
+cd-=dt;if((keys.KeyE||mdown)&&cd<=0){hit();cd=.4}}
+for(const n of nodes)if(!n.on&&t>n.rs){n.on=true;n.hp=3;n.g.visible=true}
+for(const m of ms){const d=MT[m.t];if(m.inn>0){m.pg+=dt;if(m.pg>=2){m.pg=0;m.inn--;if(m.belt)money+=price[d.o];else m.out++}}if(m.belt)anim(m.o)}
+for(const k in pe){const o=pe[k],q=o.q;if(!q)continue;const a=Math.min(1,dt*10);o.g.position.x+=(q.x-o.g.position.x)*a;o.g.position.z+=(q.z-o.g.position.z)*a;o.g.rotation.y=Number(q.r)||0;if(o.mo)o.mo.cubes.forEach(anim)}
+cam.position.set(px,1.7+py,pz);cam.rotation.set(pitch,yaw,0);
+const tg=target(),nm_=near(),pr=$('pr');let s='';
+if(nm_){const d=MT[nm_.t];s=`${d.n}: entrada ${nm_.inn} · saída ${nm_.out} — [G] depositar ${nm[d.i]}/coletar · ${nm_.belt?'esteira ativa ✅':'[B] esteira $80'}`}
+else if(Math.hypot(px,pz)<5)s='[F] vender tudo';else if(tg)s='[E] coletar '+nm[tg.t];
+pr.style.display=s?'block':'none';pr.textContent=s;
+$('hud').textContent=`💰 $${Math.floor(money)}  |  🪵 ${inv.w}  🪨 ${inv.s}  📏 Tábuas ${inv.p}  🧱 Tijolos ${inv.b}`;
+sbT-=dt;if(sbT<=0){sbT=.5;const rows=[[name+' (você)',money]];for(const k in pe)rows.push([String(pe[k].q&&pe[k].q.n||'?').slice(0,16),Number(pe[k].q&&pe[k].q.$)||0]);rows.sort((a,b)=>b[1]-a[1]);
+$('sb').textContent='';const h=document.createElement('div');h.textContent='🏆 Jogadores online: '+rows.length;$('sb').appendChild(h);rows.forEach(r=>{const d=document.createElement('div');d.textContent=r[0]+': $'+Math.floor(r[1]);$('sb').appendChild(d)})}
+rd.render(sc,cam)}
+let sbT=0;loop();
+</script></body></html>
